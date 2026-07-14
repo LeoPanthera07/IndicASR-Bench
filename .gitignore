@@ -1,0 +1,56 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.python-version
+
+# --- Tooling caches ---
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# --- Environment / secrets ---
+.env
+.env.*
+!.env.example
+
+# --- Data, models, results (never committed) ---
+data/
+!data/.gitkeep
+cache/
+results/
+!results/.gitkeep
+reports/
+*.jsonl
+*.wav
+*.mp3
+*.flac
+*.ogg
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.npz
+mlruns/
+wandb/
+
+# --- HuggingFace / MLX local caches (if redirected into repo) ---
+hf_cache/
+mlx_models/
+
+# --- Node (Phase 3) ---
+node_modules/
+dashboard/dist/
+
+# --- OS / editor ---
+.DS_Store
+.idea/
+.vscode/
+*.swp
