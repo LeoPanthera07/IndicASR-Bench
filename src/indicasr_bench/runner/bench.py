@@ -124,6 +124,17 @@ def run_benchmark(cfg: BenchConfig) -> Path:
     return run_dir
 
 
+def _warmup(model, cfg: BenchConfig, language: str) -> None:
+    """One untimed inference on silence so weight loading / Metal shader
+    compilation lands outside the measured latencies (first-clip latency
+    would otherwise be model-load time, corrupting p95 and RTF)."""
+    silence = np.zeros(cfg.audio.sample_rate, dtype=np.float32)
+    try:
+        model.transcribe(silence, cfg.audio.sample_rate, language)
+    except Exception:
+        log.debug("warmup inference failed (non-fatal)", exc_info=True)
+
+
 def _run_model(cfg: BenchConfig, model_cfg: ModelConfig, ckpt: JsonlCheckpoint) -> None:
     model = create_model(model_cfg, cfg.hardware, cfg.run.cache_dir)
     norm_cfg = cfg.metrics.normalization
@@ -137,6 +148,7 @@ def _run_model(cfg: BenchConfig, model_cfg: ModelConfig, ckpt: JsonlCheckpoint) 
 
             loader = create_loader(ds, cfg.audio, cfg.run.cache_dir, cfg.run.seed)
             model.prepare(lang)
+            _warmup(model, cfg, lang)
 
             with Progress(
                 SpinnerColumn(),

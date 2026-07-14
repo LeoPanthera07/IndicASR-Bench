@@ -256,6 +256,19 @@ in-flight preprocessed audio. asyncio was rejected because neither HF
 streaming nor the inference libs expose awaitable APIs — it would be
 threads wearing an async costume.
 
+**Sample identity (learned the hard way):** dataset-native ids are not
+unique — FLEURS assigns one id per *sentence*, and the same sentence is read
+by up to three speakers. Keying the resume ledger on native ids silently
+deduplicated real samples (first smoke run yielded 9/10). Sample ids are
+therefore `"<stream position>-<native id>"`; the stream position is
+deterministic because the seeded shuffle fixes iteration order, so resume
+alignment survives restarts.
+
+**Warm-up inference:** after `prepare()`, the runner transcribes one second
+of silence untimed. Without it, the first measured clip absorbs weight
+loading and Metal shader compilation (observed: 13.6s vs 0.85s p95 on the
+same slice) — that's benchmarking the loader, not the model.
+
 **Failure isolation:** a model that fails to load/run logs the full
 traceback and the run continues with the next model; everything scored so
 far is already on disk. Per-sample transcription failures are logged and

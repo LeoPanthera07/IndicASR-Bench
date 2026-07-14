@@ -105,6 +105,30 @@ make clean-cache
 no system FFmpeg needed, one decode path for all datasets. Verified against
 live FLEURS streaming (Hindi). Rationale in `project_understanding.md` §6.
 
+### 2026-07-14 — Smoke-run findings: duplicate ids + warm-up (both fixed)
+
+First live `make bench-smoke` surfaced two real issues:
+1. **FLEURS reuses sentence ids across speakers** → the resume ledger keyed on
+   dataset-native ids silently dropped duplicates (N=9 instead of 10). Fix:
+   sample ids are now prefixed with the deterministic stream position.
+2. **First timed clip absorbed model load + Metal shader compile** (13.6s p95
+   outlier). Fix: one untimed warm-up inference on silence after `prepare()`.
+
+Verified rerun: 20/20 samples, en p95 0.08s / hi p95 0.85s, total wall time
+2:09 (< 5 min budget). Resume re-verified via
+`indicasr bench --profile smoke --run-id <id>` → both slices skipped, 0 new
+records.
+
+**Smoke result (whisper-tiny, FLEURS, 10 clips/lang):**
+| Lang | WER % | CER % | p50 | p95 | RTF |
+|---|---|---|---|---|---|
+| en | 16.02 | 7.79 | 0.05s | 0.08s | 0.006 |
+| hi | 104.13 | 162.58 | 0.08s | 0.85s | 0.023 |
+
+(whisper-tiny's Hindi numbers are legitimately terrible — it transliterates
+into Latin/mixed script; that's the model, and exactly what the benchmark is
+built to expose. Larger models in the full run will show the gradient.)
+
 ### 2026-07-14 — Test suite
 
 - Unit (offline, fast): normalization (10 tests), metrics math (11), config

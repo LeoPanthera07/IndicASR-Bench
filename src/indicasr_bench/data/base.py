@@ -132,10 +132,15 @@ class DatasetLoader(ABC):
         stream = self._load_stream(language)
         yielded = 0
         skipped = 0
-        for row in stream:
+        for position, row in enumerate(stream):
             if yielded >= limit:
                 break
             sample_id, reference, metadata = self._extract(row)
+            # Prefix with the (deterministic, seed-fixed) stream position:
+            # dataset-native ids are NOT unique — FLEURS reuses one id for the
+            # same sentence read by different speakers, which would collide in
+            # the resume ledger and silently drop samples.
+            sample_id = f"{position:05d}-{sample_id}"
             if not reference or not reference.strip():
                 skipped += 1
                 continue
