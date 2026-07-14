@@ -1,0 +1,129 @@
+# IndicASR-Bench — Progress Log
+
+Running log of everything built, in order, with exact commands to verify each
+piece. Newest entries at the bottom of each phase section.
+
+---
+
+## Phase 1 — Core Benchmarking Engine
+
+### 2026-07-14 — Repo scaffold & configuration system
+
+**Built:**
+- Project scaffold: `pyproject.toml` (uv/hatchling, pinned Python 3.11–3.12 for
+  MLX wheel availability), `.gitignore` (datasets/weights/results never
+  committed), `Makefile` with `install / test / lint / typecheck / bench-smoke /
+  clean-cache` targets.
+- `config.yaml` — single source of truth: models, languages, datasets, sample
+  counts, audio limits, normalization toggles, `smoke` profile.
+- `src/indicasr_bench/config.py` — pydantic-validated config with profiles
+  (`apply_profile`), large-model gating (`run.allow_large_models`), and env
+  overrides (`INDICASR_CACHE_DIR`, `INDICASR_RESULTS_DIR`).
+- `src/indicasr_bench/log.py` — rich-styled logging, `INDICASR_LOG_LEVEL` env.
+
+**Verify:**
+```bash
+make install
+uv run indicasr models      # table of configured models
+uv run indicasr datasets    # table of configured datasets
+```
+
+### 2026-07-14 — Metrics engine (normalization + WER/CER + latency)
+
+**Built:**
+- `metrics/normalize.py` — Indic-aware text normalization: Unicode NFC,
+  ZWJ/ZWNJ stripping, punctuation removal by Unicode category (covers danda ।
+  and ॥), Latin-only lowercasing, whitespace collapse. Every decision is
+  documented in the module docstring and `project_understanding.md`.
+- `metrics/compute.py` — per-sample WER/CER (jiwer), corpus-level pooled
+  WER/CER (pooling, not averaging — see docs), latency p50/p95/mean and RTF.
+
+**Files:** `src/indicasr_bench/metrics/*.py`, tests in
+`tests/test_normalize.py`, `tests/test_metrics.py`.
+
+**Verify:** `make test` (normalization + metrics tests run offline, <5s).
+
+### 2026-07-14 — Audio pipeline & dataset loaders
+
+**Built:**
+- `data/audio.py` — every clip: mono mixdown → soxr resample to 16kHz →
+  duration gate (1–30s) → peak-normalize to −3dBFS. All models see identical
+  input regardless of dataset source format.
+- `data/base.py` — `DatasetLoader` ABC + registry; streams from HF with
+  `streaming=True` and a seed-shuffled 2000-row buffer → deterministic subsets,
+  never full-corpus downloads.
+- Loaders: `fleurs.py` (open, default, smoke source), `common_voice.py`
+  (gated, needs `HF_TOKEN`, disabled by default), `indicsuperb.py` (Kathbath,
+  gated, disabled by default; schema-tolerant field extraction).
+
+**Verify:** `make test` (audio tests synthesize tones; no network).
+
+### 2026-07-14 — Model plugin system
+
+**Built:**
+- `models/base.py` — `ASRModel` ABC (`prepare / transcribe / unload`), plugin
+  registry (`@register_model("type")` → one-file plugins), memory helpers
+  (`free_accelerator_memory` clears gc + MPS + MLX caches,
+  `pick_torch_device` resolves auto→MPS→CPU).
+- `models/whisper_mlx.py` — all Whisper sizes via mlx-whisper, greedy T=0.
+- `models/mms.py` — facebook/mms-1b-all; trunk loaded once, per-language
+  adapters swapped in place (ISO 639-3 codes in config).
+- `models/hf_whisper.py` — generic HF Whisper plugin used for IndicWhisper
+  (Vistaar per-language checkpoints); releases previous language's weights
+  before loading the next.
+
+**Verify:** `uv run indicasr models` shows registered plugin types.
+
+### 2026-07-14 — Benchmark runner (checkpointing, resume, prefetch, CLI)
+
+**Built:**
+- `runner/checkpoint.py` — append-only JSONL, flushed per record, torn-line
+  tolerant, `schema_version` on every record; `load_records` for summaries.
+- `runner/prefetch.py` — bounded background-thread prefetch: audio decode
+  overlaps GPU inference (backpressure keeps ≤ depth clips in memory).
+- `runner/bench.py` — sequential model loop honoring the 16GB contract
+  (one model in memory; gc + cache clears between models), per-slice skip
+  when already complete, per-sample resume, rich progress bars,
+  `run_meta.json` reproducibility snapshot. Model failures don't kill the
+  run — remaining models still execute.
+- `runner/summary.py` — pooled corpus WER/CER + latency stats per
+  (model × dataset × language).
+- `cli.py` — `indicasr bench|summary|models|datasets|clean-cache`; HF cache
+  redirected under the config cache dir so `clean-cache` really frees the SSD.
+
+**Verify:**
+```bash
+make bench-smoke              # whisper-tiny × {hi,en} × 10 FLEURS clips
+uv run indicasr summary <run-id>
+make clean-cache
+```
+
+### 2026-07-14 — Test suite
+
+- Unit (offline, fast): normalization (10 tests), metrics math (11), config
+  (10), checkpoint/resume (5), audio preprocessing (6), registries + prefetch (7).
+- Integration (`-m integration`): whisper-tiny × 5 real FLEURS Hindi clips
+  end-to-end incl. resume-adds-nothing check.
+
+**Verify:** `make test` (offline) · `make test-all` (includes integration).
+
+---
+
+### Phase 1 summary — delivered checklist
+
+- [x] Repo scaffold, `pyproject.toml`, uv-based env, Makefile
+- [x] Config system: one `config.yaml`, pydantic-validated, profiles, env overrides
+- [x] Rich logging
+- [x] `ASRModel` ABC + registry; plugins: mlx-whisper (tiny→large-v3), MMS, IndicWhisper (hf_whisper)
+- [x] large-v3 gated behind `run.allow_large_models` with memory warning
+- [x] Dataset loaders: FLEURS (open), Common Voice + IndicSUPERB (gated, implemented, disabled by default) — streaming + deterministic seeded subsets, no full dumps
+- [x] Audio preprocessing: 16kHz mono, peak normalization, duration filtering
+- [x] Metrics: WER/CER via jiwer with justified Indic normalization; latency p50/p95; RTF
+- [x] Runner: sequential model loading, JSONL incremental checkpointing, crash-resume, prefetch pipeline, rich progress
+- [x] `make clean-cache` (SSD hygiene)
+- [x] pytest suite: 49 unit tests + integration test
+- [x] `make bench-smoke` deliverable
+
+**Current state:** Phase 1 complete, awaiting user verification.
+**Next (Phase 2, on approval):** stratification engine, LangGraph/Ollama error
+categorizer, JSON+PDF reports, FastAPI backend, design-system spec draft.
