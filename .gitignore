@@ -21,13 +21,11 @@ htmlcov/
 .env.*
 !.env.example
 
-# --- Data, models, results (never committed) ---
-data/
-!data/.gitkeep
-cache/
-results/
-!results/.gitkeep
-reports/
+# --- Data, models, results (never committed; anchored to repo root) ---
+/data/
+/cache/
+/results/
+/reports/
 *.jsonl
 *.wav
 *.mp3
