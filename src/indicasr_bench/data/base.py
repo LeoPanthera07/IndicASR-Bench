@@ -1,0 +1,142 @@
+"""Dataset loader base class and registry.
+
+Adding a new dataset is a single-file plugin:
+
+    @register_loader("my_dataset")
+    class MyLoader(DatasetLoader):
+        def iter_samples(self, language, limit): ...
+
+Loaders STREAM from HuggingFace (``streaming=True``) and take a
+deterministic, seed-shuffled subset — full corpora are never downloaded
+(hard constraint: 512GB SSD).
+"""
+
+from __future__ import annotations
+
+import os
+from abc import ABC, abstractmethod
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+from indicasr_bench.config import AudioConfig, DatasetConfig
+from indicasr_bench.data.audio import AudioSample, preprocess_audio
+from indicasr_bench.log import get_logger
+
+log = get_logger(__name__)
+
+_LOADER_REGISTRY: dict[str, type[DatasetLoader]] = {}
+
+
+def register_loader(type_key: str):
+    """Class decorator that registers a loader under its config `type` key."""
+
+    def deco(cls: type[DatasetLoader]) -> type[DatasetLoader]:
+        if type_key in _LOADER_REGISTRY:
+            raise ValueError(f"duplicate dataset loader type: {type_key}")
+        _LOADER_REGISTRY[type_key] = cls
+        cls.type_key = type_key
+        return cls
+
+    return deco
+
+
+def create_loader(cfg: DatasetConfig, audio_cfg: AudioConfig, cache_dir: Path, seed: int) -> DatasetLoader:
+    if cfg.type not in _LOADER_REGISTRY:
+        available = ", ".join(sorted(_LOADER_REGISTRY)) or "(none)"
+        raise KeyError(f"unknown dataset type '{cfg.type}'; registered: {available}")
+    return _LOADER_REGISTRY[cfg.type](cfg, audio_cfg, cache_dir, seed)
+
+
+class DatasetLoader(ABC):
+    """Streams a stratified, deterministic subset of one HF dataset."""
+
+    type_key: str = ""
+
+    # Shuffle buffer for streaming subset selection. Big enough to decorrelate
+    # from upload order, small enough to keep memory/network bounded.
+    SHUFFLE_BUFFER = 2_000
+
+    def __init__(
+        self,
+        cfg: DatasetConfig,
+        audio_cfg: AudioConfig,
+        cache_dir: Path,
+        seed: int,
+    ) -> None:
+        self.cfg = cfg
+        self.audio_cfg = audio_cfg
+        self.cache_dir = cache_dir
+        self.seed = seed
+
+    # ---- subclass API -------------------------------------------------
+
+    @abstractmethod
+    def _hf_config_name(self, language: str) -> str:
+        """Map ISO 639-1 language to this dataset's HF config name."""
+
+    @abstractmethod
+    def _extract(self, row: dict[str, Any]) -> tuple[str, str, dict[str, Any]]:
+        """Return (sample_id, reference_text, metadata) for one raw row."""
+
+    # ---- shared pipeline ----------------------------------------------
+
+    def _load_stream(self, language: str):
+        """Open the HF dataset in streaming mode with a deterministic shuffle."""
+        from datasets import load_dataset  # deferred: heavy import
+
+        token = os.environ.get("HF_TOKEN")
+        ds = load_dataset(
+            self.cfg.repo,
+            self._hf_config_name(language),
+            split=self.cfg.split,
+            streaming=True,
+            token=token,
+            trust_remote_code=True,
+        )
+        # Seeded shuffle over a bounded buffer -> deterministic subset that
+        # isn't just the first N rows of the shard.
+        return ds.shuffle(seed=self.seed, buffer_size=self.SHUFFLE_BUFFER)
+
+    def iter_samples(self, language: str, limit: int) -> Iterator[AudioSample]:
+        """Yield up to `limit` preprocessed samples for `language`."""
+        if not self.cfg.supports_language(language):
+            log.warning("[%s] no config for language '%s'; skipping", self.cfg.name, language)
+            return
+        stream = self._load_stream(language)
+        yielded = 0
+        skipped = 0
+        for row in stream:
+            if yielded >= limit:
+                break
+            sample_id, reference, metadata = self._extract(row)
+            if not reference or not reference.strip():
+                skipped += 1
+                continue
+            audio_field = row["audio"]
+            processed = preprocess_audio(
+                audio_field["array"], int(audio_field["sampling_rate"]), self.audio_cfg
+            )
+            if processed is None:
+                skipped += 1
+                continue
+            audio, duration_s = processed
+            yielded += 1
+            yield AudioSample(
+                sample_id=f"{self.cfg.name}/{language}/{sample_id}",
+                dataset=self.cfg.name,
+                language=language,
+                audio=audio,
+                sample_rate=self.audio_cfg.sample_rate,
+                duration_s=duration_s,
+                reference=reference.strip(),
+                metadata=metadata,
+            )
+        if skipped:
+            log.debug(
+                "[%s/%s] yielded %d samples (%d filtered by duration/empty text)",
+                self.cfg.name,
+                language,
+                yielded,
+                skipped,
+            )
