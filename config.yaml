@@ -1,0 +1,134 @@
+# =============================================================================
+# IndicASR-Bench — master configuration
+#
+# Everything the benchmark does is driven from this file. No paths, model ids,
+# or sample counts are hardcoded anywhere in the source tree.
+#
+# Environment overrides (take precedence over this file):
+#   INDICASR_CACHE_DIR    - where datasets/audio are cached
+#   INDICASR_RESULTS_DIR  - where JSONL results are written
+#   HF_TOKEN              - HuggingFace token (needed for gated datasets:
+#                           Common Voice, IndicSUPERB/Kathbath)
+# =============================================================================
+
+run:
+  # Null -> auto-generated timestamp id (YYYYmmdd-HHMMSS). Set explicitly to
+  # resume a previous run: results are checkpointed per (run_id, model,
+  # dataset, language, sample) and already-done work is skipped.
+  run_id: null
+  seed: 42
+  results_dir: results
+  cache_dir: cache
+  # Hard gate for memory-hungry models (whisper large-v3 on 16GB unified
+  # memory leaves very little headroom for the OS). Models marked
+  # `requires_large_memory: true` below are skipped unless this is true.
+  allow_large_models: false
+
+hardware:
+  # auto -> MPS if available, else CPU (MLX manages its own device).
+  device: auto
+  # Threads that decode/resample audio ahead of the (serial) inference loop.
+  prefetch_workers: 2
+
+# ISO 639-1 codes. Per-model / per-dataset code mappings live with each entry.
+languages: [hi, gu, en, mr, kn]
+
+audio:
+  sample_rate: 16000
+  mono: true
+  min_duration_s: 1.0
+  max_duration_s: 30.0
+  # Peak-normalize to this dBFS before inference (null disables).
+  normalize_dbfs: -3.0
+
+metrics:
+  normalization:
+    unicode_form: NFC
+    remove_zero_width: true      # strip ZWJ/ZWNJ (U+200C/U+200D) — critical for Devanagari
+    remove_punctuation: true     # includes danda ।, double danda ॥, Latin punct
+    lowercase: true              # only affects scripts with case (Latin)
+    collapse_whitespace: true
+
+models:
+  - name: whisper-tiny
+    type: mlx_whisper
+    repo: mlx-community/whisper-tiny
+    enabled: true
+
+  - name: whisper-base
+    type: mlx_whisper
+    repo: mlx-community/whisper-base-mlx
+    enabled: true
+
+  - name: whisper-small
+    type: mlx_whisper
+    repo: mlx-community/whisper-small-mlx
+    enabled: true
+
+  - name: whisper-medium
+    type: mlx_whisper
+    repo: mlx-community/whisper-medium-mlx
+    enabled: true
+
+  - name: whisper-large-v3
+    type: mlx_whisper
+    repo: mlx-community/whisper-large-v3-mlx
+    enabled: true
+    requires_large_memory: true   # gated by run.allow_large_models
+
+  - name: mms-1b-all
+    type: mms
+    repo: facebook/mms-1b-all
+    enabled: true
+    # MMS uses ISO 639-3 adapter codes.
+    language_codes: { hi: hin, gu: guj, en: eng, mr: mar, kn: kan }
+
+  # "IndicWhisper" = the Vistaar-trained per-language Whisper checkpoints
+  # (AI4Bharat / SPRING Lab, IIT Madras). There is no single multilingual
+  # repo, so each language maps to its own checkpoint. English is excluded —
+  # these models are Indic-only fine-tunes.
+  - name: indicwhisper
+    type: hf_whisper
+    enabled: true
+    repos_by_language:
+      hi: vasista22/whisper-hindi-medium
+      gu: vasista22/whisper-gujarati-medium
+      mr: vasista22/whisper-marathi-medium
+      kn: vasista22/whisper-kannada-medium
+
+datasets:
+  # FLEURS is fully open (no auth) and streamable -> the default and the
+  # smoke-test source.
+  - name: fleurs
+    type: fleurs
+    repo: google/fleurs
+    split: test
+    samples_per_language: 200
+    enabled: true
+    configs_by_language: { hi: hi_in, gu: gu_in, en: en_us, mr: mr_in, kn: kn_in }
+
+  # Gated on HF: requires HF_TOKEN + accepting terms on the dataset page.
+  - name: common-voice
+    type: common_voice
+    repo: mozilla-foundation/common_voice_17_0
+    split: test
+    samples_per_language: 200
+    enabled: false
+    configs_by_language: { hi: hi, gu: gu, en: en, mr: mr }   # no Kannada in CV 17
+
+  # IndicSUPERB test sets are built on Kathbath (gated, Indic-only).
+  - name: indicsuperb
+    type: indicsuperb
+    repo: ai4bharat/kathbath
+    split: valid
+    samples_per_language: 200
+    enabled: false
+    configs_by_language: { hi: hindi, gu: gujarati, mr: marathi, kn: kannada }
+
+# --- Smoke profile: `indicasr bench --profile smoke` / `make bench-smoke` ---
+profiles:
+  smoke:
+    languages: [hi, en]
+    models: [whisper-tiny]
+    datasets: [fleurs]
+    samples_per_language: 10
