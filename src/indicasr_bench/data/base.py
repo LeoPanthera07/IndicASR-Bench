@@ -83,7 +83,7 @@ class DatasetLoader(ABC):
 
     def _load_stream(self, language: str):
         """Open the HF dataset in streaming mode with a deterministic shuffle."""
-        from datasets import load_dataset  # deferred: heavy import
+        from datasets import Audio, load_dataset  # deferred: heavy import
 
         token = os.environ.get("HF_TOKEN")
         ds = load_dataset(
@@ -92,11 +92,37 @@ class DatasetLoader(ABC):
             split=self.cfg.split,
             streaming=True,
             token=token,
-            trust_remote_code=True,
         )
+        # decode=False: hand us raw bytes instead of decoding through
+        # torchcodec (a hard dependency on FFmpeg since datasets 4.x). We
+        # decode with soundfile/librosa ourselves — fewer moving parts, and
+        # identical handling across datasets.
+        ds = ds.cast_column("audio", Audio(decode=False))
         # Seeded shuffle over a bounded buffer -> deterministic subset that
         # isn't just the first N rows of the shard.
         return ds.shuffle(seed=self.seed, buffer_size=self.SHUFFLE_BUFFER)
+
+    @staticmethod
+    def _decode_audio(audio_field: dict[str, Any]) -> tuple[Any, int] | None:
+        """Decode a raw HF audio cell ({'bytes': ..., 'path': ...}) to (array, rate)."""
+        import io
+
+        import soundfile as sf
+
+        raw = audio_field.get("bytes")
+        source = io.BytesIO(raw) if raw else audio_field.get("path")
+        if source is None:
+            return None
+        try:
+            array, rate = sf.read(source, dtype="float32", always_2d=False)
+        except Exception:
+            # Fallback for formats libsndfile can't read (rare codecs).
+            import librosa
+
+            if isinstance(source, io.BytesIO):
+                source.seek(0)
+            array, rate = librosa.load(source, sr=None, mono=False)
+        return array, int(rate)
 
     def iter_samples(self, language: str, limit: int) -> Iterator[AudioSample]:
         """Yield up to `limit` preprocessed samples for `language`."""
@@ -113,10 +139,11 @@ class DatasetLoader(ABC):
             if not reference or not reference.strip():
                 skipped += 1
                 continue
-            audio_field = row["audio"]
-            processed = preprocess_audio(
-                audio_field["array"], int(audio_field["sampling_rate"]), self.audio_cfg
-            )
+            decoded = self._decode_audio(row["audio"])
+            if decoded is None:
+                skipped += 1
+                continue
+            processed = preprocess_audio(decoded[0], decoded[1], self.audio_cfg)
             if processed is None:
                 skipped += 1
                 continue

@@ -188,6 +188,15 @@ on a fresh clone with zero setup. Common Voice 17 and Kathbath (IndicSUPERB)
 loaders are implemented and tested for extraction logic but ship disabled
 with instructions (accept terms, `export HF_TOKEN=...`, flip `enabled`).
 
+**Why we decode audio bytes ourselves (`Audio(decode=False)`):** since
+`datasets` 4.x, HF's built-in audio decoding requires `torchcodec`, which in
+turn needs FFmpeg shared libraries on the host — an install-time landmine on
+a fresh Mac. We instead request raw bytes and decode with `soundfile`
+(libsndfile is bundled in its wheel; handles WAV/FLAC/OGG/MP3) with a
+`librosa.load` fallback for exotic codecs. One decode path for every
+dataset, zero system dependencies. Tradeoff: we re-implement ~15 lines HF
+would do for us; acceptable for the portability win.
+
 **Schema tolerance in IndicSUPERB loader:** AI4Bharat uploads vary in column
 naming; extraction tries known text/id field candidates and raises a
 descriptive error listing actual columns rather than KeyError-ing blind.

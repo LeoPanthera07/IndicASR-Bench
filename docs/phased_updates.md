@@ -98,6 +98,13 @@ uv run indicasr summary <run-id>
 make clean-cache
 ```
 
+### 2026-07-14 — Audio decode hardening (datasets 5.x)
+
+`datasets` ≥4 requires torchcodec+FFmpeg for audio decoding. Loaders now use
+`Audio(decode=False)` and decode raw bytes via soundfile (librosa fallback) —
+no system FFmpeg needed, one decode path for all datasets. Verified against
+live FLEURS streaming (Hindi). Rationale in `project_understanding.md` §6.
+
 ### 2026-07-14 — Test suite
 
 - Unit (offline, fast): normalization (10 tests), metrics math (11), config
