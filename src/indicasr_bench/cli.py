@@ -192,8 +192,9 @@ def categorize(
 def report(
     run_id: Annotated[str, typer.Argument(help="Run id under the results directory")],
     config: ConfigOpt = Path("config.yaml"),
+    pdf: Annotated[bool, typer.Option(help="Also render the designed PDF report")] = True,
 ) -> None:
-    """Generate report.json for a run (schema-versioned, machine-readable)."""
+    """Generate report.json (+ designed report.pdf) for a run."""
     cfg = load_config(config)
     run_dir = cfg.run.results_dir / run_id
     if not run_dir.exists():
@@ -203,6 +204,11 @@ def report(
 
     out = write_report_json(run_dir, cfg.metrics.normalization)
     console.print(f"[green]report written:[/green] {out}")
+    if pdf:
+        from indicasr_bench.report.pdf import build_pdf
+
+        pdf_out = build_pdf(run_dir, cfg.run.cache_dir, cfg.metrics.normalization)
+        console.print(f"[green]pdf written:[/green] {pdf_out}")
 
 
 @app.command()

@@ -434,6 +434,35 @@ categorical mappings in one chart forces a rainbow. Inter + JetBrains
 Mono + Noto Indic are all SIL-OFL (zero cost). Dark mode uses re-stepped,
 re-validated data colors, never an automatic flip.
 
+## 19a. PDF report generator (post-design-approval)
+
+**ReportLab-native drawing, not matplotlib embedding** (deviation from the
+spec's suggestion, deliberate): the approved design fixes exact hex tokens,
+hairline weights, rounded data-ends, and type — drawing with ReportLab
+primitives applies those verbatim, while matplotlib would add a second
+text/color engine to fight and a heavyweight dependency. The cost is ~150
+lines of layout code (cursor-based `_Page` with automatic page breaks and
+orphan-heading protection).
+
+**Indic shaping:** ReportLab 5.x supports HarfBuzz shaping via
+`TTFont(..., shapable=True)` + uharfbuzz. Without it, Devanagari matras
+and conjuncts render decomposed (a classic ReportLab failure). Verified
+visually on the demo run's appendix (hi/gu/kn worst samples).
+
+**Fonts at zero cost, zero repo bloat:** static TTFs (Inter, JetBrains
+Mono, Noto Sans Devanagari/Gujarati/Kannada — all SIL-OFL) are resolved
+through the Google Fonts CSS API with a plain-curl User-Agent (returns
+`truetype` URLs), downloaded once into the cache dir, and registered.
+Offline fallback: built-in Helvetica/Courier with a loud warning — layout
+survives, shaping doesn't. Tests monkeypatch the fetcher, so CI never
+touches the network.
+
+**Interview Qs:** *"Why does Indic text break in most PDF generators?"* —
+PDF text drawing takes glyph sequences; complex scripts need OpenType
+shaping (GSUB/GPOS) to map codepoints to correct conjunct glyphs and
+reposition matras. Libraries that skip HarfBuzz emit nominal glyphs —
+readable Latin, broken Devanagari.
+
 ## 19. Known limitations / explicit cuts (Phase 2)
 
 - PDF report: **deliberately not built yet** — hard-gated on design-system

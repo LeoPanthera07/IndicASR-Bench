@@ -1,9 +1,9 @@
 # IndicASR-Bench Design System
 
-**Status: DRAFT — awaiting approval.** No dashboard or PDF code is written
-until this document is approved. Once approved, these tokens are the single
-source of truth for the React dashboard, the PDF report, README visuals,
-and CLI output styling.
+**Status: APPROVED 2026-07-15** (via interactive demo with real demo-phase2
+data). These tokens are the single source of truth for the React dashboard,
+the PDF report (`report/styles.py` mirrors them), README visuals, and CLI
+output styling.
 
 ---
 

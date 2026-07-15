@@ -242,11 +242,21 @@ make serve   # then: curl -s localhost:8000/runs/demo-phase2/report | python3 -m
 - [x] LangGraph error categorizer: Ollama qwen2.5:3b, closed 12-category taxonomy, batched/cached/resumable, salvage-aware validation + 13 mocked-LLM tests — live-validated twice
 - [x] Versioned JSON report schema (v1) + builder (`indicasr report`)
 - [x] FastAPI backend: /health, /runs, report, samples (filtered/paginated), errors; OpenAPI docs; 10 contract tests
-- [x] Design system spec drafted (docs/design_system.md) — **awaiting approval**
-- [ ] PDF report — deliberately blocked on design-system approval (per protocol)
-- [x] Deliverable run: 2 models × 3 languages, categorized + reported + served
+- [x] Design system spec drafted (docs/design_system.md) — **approved 2026-07-15**
+      (via interactive demo rendered with real demo-phase2 data; user asked for
+      Gujarati coverage + overflow fixes, both applied)
+- [x] PDF report — `indicasr report <run-id>` renders report.pdf: ReportLab
+      drawn natively from the design tokens (styles.py), Inter/JetBrains
+      Mono/Noto Indic fetched once from Google Fonts into the cache,
+      HarfBuzz shaping (`shapable=True`) so Devanagari/Gujarati/Kannada
+      conjuncts render correctly; sections: cover, best-WER tiles, ranking
+      bars, summary table, strata dot plot, error composition, worst-samples
+      appendix. Offline fallback to built-in fonts (tests are offline).
+- [x] Deliverable run: 2 models × 4 languages (hi/en/gu/kn), categorized
+      (482 spans, 3.7% fallback) + reported (JSON + PDF) + served
 
-**Current state:** Phase 2 complete except PDF (gated on design approval).
+**Current state:** Phase 2 COMPLETE (design approved, PDF delivered).
+Verify the PDF: `uv run indicasr report demo-phase2 && open results/demo-phase2/report.pdf`
 
 ### 2026-07-15 — Design system draft (approval gate)
 
