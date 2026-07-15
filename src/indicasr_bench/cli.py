@@ -163,6 +163,64 @@ def datasets(config: ConfigOpt = Path("config.yaml")) -> None:
     console.print(table)
 
 
+@app.command()
+def categorize(
+    run_id: Annotated[str, typer.Argument(help="Run id under the results directory")],
+    config: ConfigOpt = Path("config.yaml"),
+) -> None:
+    """Classify error patterns for a run via the local LLM (Ollama). Resumable."""
+    cfg = load_config(config)
+    run_dir = cfg.run.results_dir / run_id
+    if not run_dir.exists():
+        raise typer.BadParameter(f"no such run: {run_dir}")
+
+    from indicasr_bench.errors import categorize_run
+
+    try:
+        out = categorize_run(cfg, run_dir)
+    except ConnectionError as e:
+        console.print(
+            f"[red]cannot reach Ollama at {cfg.categorizer.ollama_host}[/red] — "
+            f"start it with `ollama serve` and pull the model with "
+            f"`ollama pull {cfg.categorizer.model}` ({e})"
+        )
+        raise typer.Exit(1) from None
+    console.print(f"[green]error classifications written:[/green] {out}")
+
+
+@app.command()
+def report(
+    run_id: Annotated[str, typer.Argument(help="Run id under the results directory")],
+    config: ConfigOpt = Path("config.yaml"),
+) -> None:
+    """Generate report.json for a run (schema-versioned, machine-readable)."""
+    cfg = load_config(config)
+    run_dir = cfg.run.results_dir / run_id
+    if not run_dir.exists():
+        raise typer.BadParameter(f"no such run: {run_dir}")
+
+    from indicasr_bench.report.build import write_report_json
+
+    out = write_report_json(run_dir, cfg.metrics.normalization)
+    console.print(f"[green]report written:[/green] {out}")
+
+
+@app.command()
+def serve(
+    config: ConfigOpt = Path("config.yaml"),
+    host: Annotated[str | None, typer.Option(help="Bind host (default from config)")] = None,
+    port: Annotated[int | None, typer.Option(help="Bind port (default from config)")] = None,
+) -> None:
+    """Serve benchmark results over HTTP (OpenAPI docs at /docs)."""
+    import uvicorn
+
+    from indicasr_bench.api import create_app
+
+    cfg = load_config(config)
+    app_ = create_app(cfg)
+    uvicorn.run(app_, host=host or cfg.api.host, port=port or cfg.api.port)
+
+
 @app.command("clean-cache")
 def clean_cache(
     config: ConfigOpt = Path("config.yaml"),
