@@ -19,9 +19,10 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from indicasr_bench.config import AudioConfig, DatasetConfig
+from indicasr_bench.config import AudioConfig, DatasetConfig, StrataConfig
 from indicasr_bench.data.audio import AudioSample, preprocess_audio
 from indicasr_bench.log import get_logger
+from indicasr_bench.strata import compute_strata
 
 log = get_logger(__name__)
 
@@ -41,11 +42,17 @@ def register_loader(type_key: str):
     return deco
 
 
-def create_loader(cfg: DatasetConfig, audio_cfg: AudioConfig, cache_dir: Path, seed: int) -> DatasetLoader:
+def create_loader(
+    cfg: DatasetConfig,
+    audio_cfg: AudioConfig,
+    cache_dir: Path,
+    seed: int,
+    strata_cfg: StrataConfig | None = None,
+) -> DatasetLoader:
     if cfg.type not in _LOADER_REGISTRY:
         available = ", ".join(sorted(_LOADER_REGISTRY)) or "(none)"
         raise KeyError(f"unknown dataset type '{cfg.type}'; registered: {available}")
-    return _LOADER_REGISTRY[cfg.type](cfg, audio_cfg, cache_dir, seed)
+    return _LOADER_REGISTRY[cfg.type](cfg, audio_cfg, cache_dir, seed, strata_cfg)
 
 
 class DatasetLoader(ABC):
@@ -63,11 +70,13 @@ class DatasetLoader(ABC):
         audio_cfg: AudioConfig,
         cache_dir: Path,
         seed: int,
+        strata_cfg: StrataConfig | None = None,
     ) -> None:
         self.cfg = cfg
         self.audio_cfg = audio_cfg
         self.cache_dir = cache_dir
         self.seed = seed
+        self.strata_cfg = strata_cfg or StrataConfig()
 
     # ---- subclass API -------------------------------------------------
 
@@ -153,6 +162,17 @@ class DatasetLoader(ABC):
                 skipped += 1
                 continue
             audio, duration_s = processed
+            metadata.update(
+                compute_strata(
+                    audio,
+                    self.audio_cfg.sample_rate,
+                    reference,
+                    language,
+                    self.cfg.style,
+                    metadata,
+                    self.strata_cfg,
+                )
+            )
             yielded += 1
             yield AudioSample(
                 sample_id=f"{self.cfg.name}/{language}/{sample_id}",

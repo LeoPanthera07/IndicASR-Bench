@@ -62,6 +62,50 @@ class MetricsConfig(BaseModel):
     normalization: NormalizationConfig = NormalizationConfig()
 
 
+class SNRConfig(BaseModel):
+    """Thresholds (dB) for noise-bucket stratification."""
+
+    clean_min_db: float = 20.0
+    noisy_max_db: float = 10.0
+
+    @model_validator(mode="after")
+    def _ordered(self) -> SNRConfig:
+        if self.noisy_max_db >= self.clean_min_db:
+            raise ValueError("strata.snr.noisy_max_db must be < clean_min_db")
+        return self
+
+
+class CodeSwitchConfig(BaseModel):
+    """Thresholds for code-switching detection on reference text."""
+
+    min_foreign_tokens: int = 2
+    min_foreign_ratio: float = 0.1
+
+
+class StrataConfig(BaseModel):
+    snr: SNRConfig = SNRConfig()
+    codeswitch: CodeSwitchConfig = CodeSwitchConfig()
+
+
+class CategorizerConfig(BaseModel):
+    """LangGraph + Ollama error categorizer settings."""
+
+    ollama_host: str = "http://localhost:11434"
+    model: str = "qwen2.5:3b"
+    temperature: float = 0.0
+    spans_per_call: int = Field(default=6, ge=1, le=32)
+    max_retries: int = Field(default=2, ge=0, le=5)
+    prompt_version: int = 2
+    # Skip LLM classification for records whose WER is 0 (nothing to classify).
+    timeout_s: float = 300.0
+
+
+class ApiConfig(BaseModel):
+    host: str = "127.0.0.1"
+    port: int = 8000
+    cors_origins: list[str] = Field(default_factory=lambda: ["*"])
+
+
 class ModelConfig(BaseModel):
     name: str
     type: str  # registry key: mlx_whisper | mms | hf_whisper | ...
@@ -92,6 +136,9 @@ class DatasetConfig(BaseModel):
     samples_per_language: int = Field(default=200, ge=1)
     enabled: bool = True
     configs_by_language: dict[Language, str] = Field(default_factory=dict)
+    # Corpus-level speaking style (all three Phase-1/2 corpora are read
+    # speech; a conversational corpus would tag itself here).
+    style: Literal["read_formal", "read_general", "conversational"] = "read_general"
 
     def supports_language(self, lang: Language) -> bool:
         return lang in self.configs_by_language
@@ -112,6 +159,9 @@ class BenchConfig(BaseModel):
     languages: list[Language]
     audio: AudioConfig = AudioConfig()
     metrics: MetricsConfig = MetricsConfig()
+    strata: StrataConfig = StrataConfig()
+    categorizer: CategorizerConfig = CategorizerConfig()
+    api: ApiConfig = ApiConfig()
     models: list[ModelConfig]
     datasets: list[DatasetConfig]
     profiles: dict[str, ProfileConfig] = Field(default_factory=dict)

@@ -49,6 +49,32 @@ metrics:
     lowercase: true              # only affects scripts with case (Latin)
     collapse_whitespace: true
 
+# Stratified evaluation buckets (Phase 2).
+strata:
+  snr:
+    clean_min_db: 20.0     # energy-based SNR >= this -> "clean"
+    noisy_max_db: 10.0     # <= this -> "noisy"; between -> "moderate"
+  codeswitch:
+    min_foreign_tokens: 2  # at least this many foreign-script word tokens
+    min_foreign_ratio: 0.1 # ...and at least this share of scored tokens
+
+# LangGraph error categorizer — local LLM via Ollama, zero API cost.
+# qwen2.5:3b over llama3.2:3b: stronger multilingual coverage (incl. Indic
+# scripts) and better JSON-schema adherence at the same size; ~2GB pull.
+categorizer:
+  ollama_host: http://localhost:11434
+  model: qwen2.5:3b
+  temperature: 0.0
+  spans_per_call: 6        # error spans per LLM call (small batches keep a 3B model accurate)
+  max_retries: 2           # invalid-JSON / bad-label retries before 'other'
+  prompt_version: 2        # bump to invalidate the classification cache
+  timeout_s: 300   # first call absorbs Ollama model load; keep generous
+
+api:
+  host: 127.0.0.1
+  port: 8000
+  cors_origins: ["*"]      # read-only data; dashboard origin varies by deploy
+
 models:
   - name: whisper-tiny
     type: mlx_whisper
@@ -105,6 +131,7 @@ datasets:
     split: test
     samples_per_language: 200
     enabled: true
+    style: read_formal     # news-domain read speech
     configs_by_language: { hi: hi_in, gu: gu_in, en: en_us, mr: mr_in, kn: kn_in }
 
   # Gated on HF: requires HF_TOKEN + accepting terms on the dataset page.
@@ -125,10 +152,18 @@ datasets:
     enabled: false
     configs_by_language: { hi: hindi, gu: gujarati, mr: marathi, kn: kannada }
 
-# --- Smoke profile: `indicasr bench --profile smoke` / `make bench-smoke` ---
+# --- Profiles: `indicasr bench --profile <name>` ---
 profiles:
+  # `make bench-smoke`: fastest possible end-to-end sanity check.
   smoke:
     languages: [hi, en]
     models: [whisper-tiny]
     datasets: [fleurs]
     samples_per_language: 10
+  # Phase-2 deliverable: small but real multi-model, multi-language run that
+  # exercises strata + categorizer + reports + API (~15 min).
+  demo:
+    languages: [hi, en, kn]
+    models: [whisper-tiny, whisper-base]
+    datasets: [fleurs]
+    samples_per_language: 30

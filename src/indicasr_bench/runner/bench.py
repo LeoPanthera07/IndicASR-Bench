@@ -146,7 +146,7 @@ def _run_model(cfg: BenchConfig, model_cfg: ModelConfig, ckpt: JsonlCheckpoint) 
                 log.info("[%s] %s/%s already complete; skipping", model_cfg.name, ds.name, lang)
                 continue
 
-            loader = create_loader(ds, cfg.audio, cfg.run.cache_dir, cfg.run.seed)
+            loader = create_loader(ds, cfg.audio, cfg.run.cache_dir, cfg.run.seed, cfg.strata)
             model.prepare(lang)
             _warmup(model, cfg, lang)
 
