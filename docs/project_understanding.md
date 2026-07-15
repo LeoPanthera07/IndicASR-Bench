@@ -321,7 +321,134 @@ on 5 real FLEURS Hindi clips end-to-end and asserts the resume property
 (second run adds zero records). CER<0.9 assertion rather than WER — tiny's
 Hindi WER is legitimately terrible; CER bounds "is it transcribing at all".
 
-## 13. Known limitations / explicit cuts (Phase 1)
+## 14. Stratification engine (Phase 2)
+
+**SNR estimation (`strata/snr.py`):** no corpus we use ships per-clip SNR,
+so it's estimated: 25ms/10ms short-time RMS; noise floor = p10 frame
+energy (speech pauses expose background), speech level = p90; SNR =
+20·log10(p90/p10). Buckets: clean ≥20dB, noisy ≤10dB, moderate between.
+*Known failure modes (documented, accepted):* non-stationary babble that
+never pauses inflates the floor (SNR underestimated); pause-free clips do
+the same. Alternatives rejected: WADA-SNR (better calibrated but needs a
+reference implementation dependency for marginal bucket-level gain), a
+neural VAD (a model download + inference pass per clip for a 3-way label).
+
+**Code-switch detection (`strata/codeswitch.py`):** script mixing as the
+primary signal — Unicode block classification per token; foreign-script
+word tokens ≥2 and ≥10% of scored tokens ⇒ code-switched. ALL-CAPS
+acronyms (NASA, ISRO) excluded; 100%-foreign text is treated as a
+mislabeled sample, not switching. *Honest limitation:* romanized Hinglish
+("main ghar ja raha hoon") is invisible to script analysis — catching it
+needs token-level LID; our corpora transcribe Indic in native script, so
+precision-over-recall is the right trade.
+
+**Why strata are computed in the loader:** SNR needs the waveform; audio
+is never stored (disk constraint), so annotating at load time — while the
+decoded clip is in memory — is the only free moment. Annotations ride in
+`record.metadata` so the report layer can group without re-decoding.
+
+**Interview Qs:** *"Why not stratify post-hoc?"* — you'd have to re-stream
+every clip from HF (network-bound, slow) or store audio (disk-bound).
+Metadata-at-ingest is O(0) extra I/O.
+
+## 15. Error categorizer (LangGraph + Ollama)
+
+**Model choice — qwen2.5:3b over llama3.2:3b:** (a) markedly stronger
+multilingual training coverage including Indic scripts — the classifier
+must *read Devanagari/Gujarati/Kannada spans*; (b) better
+instruction-following and JSON-schema adherence at the 3B scale;
+(c) same memory class (~2GB Q4). Both are free pulls; swapping is one
+config line (`categorizer.model`).
+
+**Why the LLM sees alignment spans, not raw transcripts:** jiwer's
+Levenshtein alignment extracts substitute/delete/insert runs with ±3 words
+of context. A 3B model asked to diff two Hindi sentences itself will
+hallucinate differences; asked "this exact span changed — which of these
+12 categories?" it is reliable. It also pins every label to a concrete
+edit operation (auditability) and keeps prompts small (batches of 6).
+
+**Graph design:** extract → classify → validate, with two cycles:
+retry-with-feedback (validate appends the failure reason to the next
+prompt) and a salvage-aware fallback. State is a TypedDict flowing through
+nodes; each node is a pure-ish function unit-testable without LangGraph
+running anything. **LangGraph's checkpointer is deliberately unused** —
+resume granularity is one result record, handled by the same JSONL-ledger
+pattern as the benchmark runner (one resume mechanism to explain, not two).
+
+**Live-run lessons (both fixed, both tested):**
+1. *All-or-nothing validation was wrong for 3B models.* qwen frequently
+   returns 5 of 6 requested classifications. v1 discarded the response and
+   eventually labeled everything "other" (14/26 spans!). v2 salvages valid
+   labels, retries listing only missing indices, and the fallback fills
+   only what's still missing. Fallback rate on the same data: 0.
+2. *Transport failures must not abort the run.* Ollama's first call
+   absorbs weight loading (can exceed a polite timeout). Per-record
+   try/except skips-and-continues (record stays un-done → retried on
+   resume); 5 consecutive failures aborts with a "is Ollama healthy" error.
+
+**Determinism:** temperature 0 + fixed seed in Ollama options; Ollama
+structured outputs (`format`=JSON schema) make responses parse by
+construction; validate still defends (defense in depth — schema constrains
+shape, not span-index correctness).
+
+**Interview Qs:** *"Why not classify with rules instead of an LLM?"* —
+matra_diacritic and word_boundary are partially rule-detectable
+(codepoint diffs), but named_entity/technical_term/code_switch need world
+knowledge. The design allows a rules-first pre-pass later (add a node
+before classify that short-circuits obvious categories — cheap LangGraph
+extension). *"Why is 'other' rate a KPI?"* — it's the categorizer's
+honesty metric: fallback inflates it mechanically, so we log fallback
+separately from genuine-other.
+
+## 16. Report schema & aggregation (Phase 2)
+
+Pydantic `BenchmarkReport`, `report_schema_version = 1` at the top.
+Consumers (API, dashboard, PDF) parse by version — old runs stay readable
+forever. Rankings macro-average corpus WER across languages per (model,
+dataset): every language counts equally, so a model can't buy rank by
+being great at English. Strata rows re-pool WER *within* each bucket using
+the same jiwer pooling as headline numbers — a stratum WER is computed
+identically to a corpus WER, just on a subset. Error breakdowns count
+category occurrences per (model, language) from errors.jsonl.
+
+## 17. FastAPI backend
+
+App-factory pattern (`create_app(cfg)`) so tests construct isolated apps
+against tmp dirs — no global state. Read-only by design (GET-only CORS):
+the API serves precomputed JSONL/JSON from disk and never triggers
+inference, which is exactly what the HF Spaces free tier can host
+(Phase 3). `report.json` acts as a materialized view (built on first
+request, `?rebuild=true` to refresh after categorization). Path traversal
+guarded before any filesystem access. Contract tests hit every endpoint
+with a synthetic run fixture, including the 400/404 paths.
+
+## 18. Design system (docs/design_system.md, awaiting approval)
+
+Load-bearing decisions: **model→color is a fixed global mapping** (color
+follows entity, never rank — filtering can't repaint survivors); the
+Whisper family gets an *ordinal blue ramp* because it is genuinely ordered
+(size), while MMS/IndicWhisper get own hues (aqua/orange) — the set is
+CVD-validated (worst adjacent ΔE 25.0 light / 27.6 dark, target ≥12).
+Languages are structural (panels/rows), never color-coded — two competing
+categorical mappings in one chart forces a rainbow. Inter + JetBrains
+Mono + Noto Indic are all SIL-OFL (zero cost). Dark mode uses re-stepped,
+re-validated data colors, never an automatic flip.
+
+## 19. Known limitations / explicit cuts (Phase 2)
+
+- PDF report: **deliberately not built yet** — hard-gated on design-system
+  approval per project protocol.
+- SNR and code-switch detectors are heuristics with documented failure
+  modes (see §14); thresholds are config, not code.
+- Accent stratification only materializes for corpora with accent metadata
+  (Common Voice); FLEURS-only runs have `accent: null` and no accent rows.
+- The categorizer classifies every errorful record; there is no sampling
+  cap yet — a 200-clip × 7-model full run means a few thousand LLM calls
+  (hours on a 3B local model). A `--sample` cap is a Phase 3 candidate.
+- `/runs/{id}/errors` returns the raw ledger (fine for tens of KB; would
+  paginate before a dashboard ships).
+
+## 20. Known limitations / explicit cuts (Phase 1)
 
 - Common Voice & IndicSUPERB loaders unexercised against live gated repos
   until the user provides `HF_TOKEN` (extraction logic unit-testable, field

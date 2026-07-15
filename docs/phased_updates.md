@@ -155,6 +155,68 @@ built to expose. Larger models in the full run will show the gradient.)
 - [x] pytest suite: 49 unit tests + integration test
 - [x] `make bench-smoke` deliverable
 
-**Current state:** Phase 1 complete, awaiting user verification.
-**Next (Phase 2, on approval):** stratification engine, LangGraph/Ollama error
-categorizer, JSON+PDF reports, FastAPI backend, design-system spec draft.
+**Current state:** Phase 1 complete, verified by user 2026-07-15.
+
+---
+
+## Phase 2 — Stratified Evaluation, Error Intelligence, Reports, API
+
+### 2026-07-15 — Stratification engine
+
+**Built:** `strata/` — energy-based SNR estimation (25ms frames, p90/p10
+RMS ratio) → clean/moderate/noisy buckets; script-mixing code-switch
+detection (Latin tokens in Indic text, acronym-tolerant, mislabel guard);
+corpus-level style tags (`style:` per dataset in config). Strata are
+computed in the loader while audio is in memory and stored in every result
+record's metadata.
+
+**Verify:** `uv run pytest tests/test_strata.py -v` (12 tests, offline).
+
+### 2026-07-15 — LangGraph error categorizer (Ollama, qwen2.5:3b)
+
+**Built:** `errors/` — jiwer-alignment span extraction (substitute/delete/
+insert runs with context), closed 12-category taxonomy (word_boundary,
+named_entity, matra_diacritic, transliteration_script, code_switch, …),
+LangGraph graph: extract → classify (Ollama structured output) → validate →
+retry-with-feedback ≤2 → salvage-aware fallback. Batched (6 spans/call),
+JSONL-cached per record, resumable, keyed by prompt_version + llm model.
+CLI: `indicasr categorize <run-id>`.
+
+**Live-validated** on the Phase-1 smoke run: first pass surfaced two real
+issues, both fixed — (1) Ollama's first call absorbs model load →
+transport failures now skip-and-retry per record instead of aborting, and
+(2) the 3B model returns partially-valid classification sets → validation
+now salvages valid labels and retries only missing indices (fallback
+'other' rate dropped from 14/26 spans to 0 — see next entry).
+
+**Verify (needs Ollama):** `ollama pull qwen2.5:3b`, then
+`uv run indicasr categorize <run-id>`. Mocked-LLM tests:
+`uv run pytest tests/test_errors.py -v`.
+
+### 2026-07-15 — Versioned JSON reports + FastAPI backend
+
+**Built:** `report/` — pydantic `BenchmarkReport` (schema v1): rankings
+(macro-averaged across languages, per dataset), summary rows, strata
+breakdowns, error-category distributions; `indicasr report <run-id>` writes
+`report.json`. `api/` — read-only FastAPI app: `/health`, `/runs`,
+`/runs/{id}/report`, `/runs/{id}/report.json` (download),
+`/runs/{id}/samples` (filter + paginate, worst-first),
+`/runs/{id}/errors`; OpenAPI docs at `/docs`; path-traversal guard; CORS.
+CLI: `indicasr serve`.
+
+**Verify:**
+```bash
+uv run indicasr report <run-id>
+uv run indicasr serve            # then open http://127.0.0.1:8000/docs
+curl -s localhost:8000/runs | python3 -m json.tool
+uv run pytest tests/test_report_api.py -v
+```
+
+### 2026-07-15 — Design system draft (approval gate)
+
+`docs/design_system.md` drafted: Inter + JetBrains Mono + Noto Indic,
+warm-gray neutrals, 4px spacing grid, borders-first elevation, 160ms
+motion, fixed model→color mapping (Whisper family = ordinal blue ramp,
+MMS = aqua, IndicWhisper = orange; CVD-validated ΔE 25.0/27.6 both modes),
+chart-form table per data type. **PDF and dashboard code are blocked on
+user approval of this document.**
