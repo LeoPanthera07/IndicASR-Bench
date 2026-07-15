@@ -163,7 +163,7 @@ profiles:
   # Phase-2 deliverable: small but real multi-model, multi-language run that
   # exercises strata + categorizer + reports + API (~15 min).
   demo:
-    languages: [hi, en, kn]
+    languages: [hi, en, gu, kn]
     models: [whisper-tiny, whisper-base]
     datasets: [fleurs]
     samples_per_language: 30
