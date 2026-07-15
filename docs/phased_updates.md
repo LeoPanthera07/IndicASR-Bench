@@ -212,6 +212,42 @@ curl -s localhost:8000/runs | python3 -m json.tool
 uv run pytest tests/test_report_api.py -v
 ```
 
+### 2026-07-15 — Phase 2 deliverable run (demo-phase2)
+
+Real benchmark: **whisper-tiny + whisper-base × hi/en/kn × 30 FLEURS
+clips** (`--profile demo`, run id `demo-phase2`), fully categorized (369
+error spans, 4.9% fallback rate) and reported. Findings along the way:
+
+- whisper-base transiently failed mid-run (unauthenticated HF download
+  flake); failure isolation kept tiny's results, resume completed base.
+  Added a LOUD end-of-run "INCOMPLETE RUN" error listing failed models —
+  a summary that silently omits a model reads as complete.
+- Report strata populated: FLEURS is 79% clean / 21% moderate by our SNR
+  estimate, zero code-switched (formal news text — the code-switch stratum
+  activates with Common Voice).
+- whisper-base > whisper-tiny on every language, as expected (en WER
+  10.0% vs 16.4%); both are unusable on kn (>150% WER) — the gradient the
+  bigger models will fill in.
+
+**Verify:**
+```bash
+uv run indicasr summary demo-phase2
+uv run indicasr report demo-phase2 && open results/demo-phase2/report.json
+make serve   # then: curl -s localhost:8000/runs/demo-phase2/report | python3 -m json.tool | less
+```
+
+### Phase 2 summary — delivered checklist
+
+- [x] Stratification engine (SNR noise buckets, code-switch detection, style tags) + 12 tests
+- [x] LangGraph error categorizer: Ollama qwen2.5:3b, closed 12-category taxonomy, batched/cached/resumable, salvage-aware validation + 13 mocked-LLM tests — live-validated twice
+- [x] Versioned JSON report schema (v1) + builder (`indicasr report`)
+- [x] FastAPI backend: /health, /runs, report, samples (filtered/paginated), errors; OpenAPI docs; 10 contract tests
+- [x] Design system spec drafted (docs/design_system.md) — **awaiting approval**
+- [ ] PDF report — deliberately blocked on design-system approval (per protocol)
+- [x] Deliverable run: 2 models × 3 languages, categorized + reported + served
+
+**Current state:** Phase 2 complete except PDF (gated on design approval).
+
 ### 2026-07-15 — Design system draft (approval gate)
 
 `docs/design_system.md` drafted: Inter + JetBrains Mono + Noto Indic,
