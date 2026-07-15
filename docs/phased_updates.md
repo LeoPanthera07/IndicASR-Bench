@@ -258,6 +258,19 @@ make serve   # then: curl -s localhost:8000/runs/demo-phase2/report | python3 -m
 **Current state:** Phase 2 COMPLETE (design approved, PDF delivered).
 Verify the PDF: `uv run indicasr report demo-phase2 && open results/demo-phase2/report.pdf`
 
+### 2026-07-15 — HF token integration + gated-dataset status
+
+`.env` support added to the config loader (gitignored file, real env wins;
+no python-dotenv dependency). Token verified (`LeoPanthera`, write scope —
+a read-scope fine-grained token would be tighter hygiene). Findings:
+- **Common Voice 17**: access granted, BUT the dataset is script-based and
+  `datasets` ≥4 dropped script support; no parquet conversion exists
+  upstream (checked `refs/convert/parquet` — absent). Needs a dedicated
+  loader streaming the audio tarballs + transcript TSVs via
+  `huggingface_hub` (planned with PRD FR-5/P1 work).
+- **Kathbath (IndicSUPERB)**: terms not yet accepted — one click at
+  hf.co/datasets/ai4bharat/kathbath while logged in as LeoPanthera.
+
 ### 2026-07-15 — Design system draft (approval gate)
 
 `docs/design_system.md` drafted: Inter + JetBrains Mono + Noto Indic,

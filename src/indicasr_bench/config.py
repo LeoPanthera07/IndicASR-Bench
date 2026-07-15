@@ -224,8 +224,26 @@ class BenchConfig(BaseModel):
         return [d for d in self.datasets if d.enabled]
 
 
+def _load_dotenv(path: Path = Path(".env")) -> None:
+    """Minimal .env support: KEY=VALUE lines, real environment always wins.
+
+    Exists so secrets like HF_TOKEN live in a gitignored file instead of
+    shell profiles or (never) the repo. No python-dotenv dependency — the
+    grammar we need is one line.
+    """
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        os.environ.setdefault(key.strip(), value.strip().strip("'\""))
+
+
 def load_config(path: str | Path = "config.yaml") -> BenchConfig:
     """Load, validate, and env-override the benchmark configuration."""
+    _load_dotenv()
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(f"config file not found: {path}")
