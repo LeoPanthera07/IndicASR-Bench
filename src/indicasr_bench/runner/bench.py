@@ -106,21 +106,33 @@ def run_benchmark(cfg: BenchConfig) -> Path:
         ",".join(cfg.languages),
     )
 
+    failed: list[str] = []
     with JsonlCheckpoint(run_dir) as ckpt:
         for i, model_cfg in enumerate(models, 1):
             log.info("[bold cyan]model %d/%d: %s[/bold cyan]", i, len(models), model_cfg.name)
             try:
                 _run_model(cfg, model_cfg, ckpt)
             except Exception:
+                failed.append(model_cfg.name)
                 log.exception(
                     "model '%s' failed; results so far are checkpointed — continuing "
-                    "with the next model (rerun with --run-id %s to retry)",
+                    "with the next model",
                     model_cfg.name,
-                    run_id,
                 )
             finally:
                 free_accelerator_memory()
-    log.info("run complete: %s", run_dir / "results.jsonl")
+    if failed:
+        # Loud, at the very end — a mid-run traceback scrolls away, and a
+        # summary table that silently misses a model reads as complete.
+        log.error(
+            "[bold red]INCOMPLETE RUN[/bold red]: model(s) %s failed — the summary "
+            "below EXCLUDES them. Rerun `indicasr bench --run-id %s` to retry "
+            "(finished work is skipped).",
+            ", ".join(failed),
+            run_id,
+        )
+    else:
+        log.info("run complete: %s", run_dir / "results.jsonl")
     return run_dir
 
 
