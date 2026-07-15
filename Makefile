@@ -1,7 +1,7 @@
 # IndicASR-Bench — developer entrypoints.
 # Uses uv (https://docs.astral.sh/uv/). Fallback: `pip install -e ".[dev]"`.
 
-.PHONY: install test test-all lint typecheck bench-smoke bench clean-cache
+.PHONY: install test test-all lint typecheck bench-smoke bench serve clean-cache
 
 install:
 	uv sync --extra dev
@@ -24,6 +24,10 @@ bench-smoke:
 
 bench:
 	uv run indicasr bench
+
+# Results API + Swagger UI (http://127.0.0.1:8000/docs).
+serve:
+	uv run indicasr serve
 
 # Remove cached datasets/audio (NOT results). Frees disk on the 512GB SSD.
 clean-cache:

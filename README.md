@@ -8,11 +8,15 @@ Meta MMS, IndicWhisper (Vistaar checkpoints) — each a single-file plugin.
 **Languages:** Hindi, Gujarati, English, Marathi, Kannada.
 **Datasets:** FLEURS (default, ungated), Common Voice, IndicSUPERB — streamed
 subsets only, never full dumps.
-**Metrics:** WER/CER (with careful Indic text normalization), latency p50/p95, RTF.
+**Metrics:** WER/CER (with careful Indic text normalization), latency p50/p95, RTF —
+stratified by noise level (SNR), code-switching, and speaking style.
+**Error intelligence:** a LangGraph pipeline classifies every error span
+(matra/diacritic, named entity, transliteration, omission, …) with a local
+LLM via Ollama — zero API cost.
 
-> Phase 1 (core engine) complete. Phase 2 adds stratified evaluation, an
-> LLM-powered error categorizer, JSON/PDF reports, and a FastAPI backend;
-> Phase 3 adds the React dashboard and Docker/Spaces deployment.
+> Phases 1–2 complete (engine, stratification, error categorizer, JSON
+> reports, FastAPI). Phase 3 adds the React dashboard, PDF reports, and
+> Docker/Spaces deployment.
 
 ## Quickstart
 
@@ -28,9 +32,19 @@ Full benchmark (edit `config.yaml` to taste):
 
 ```bash
 make bench                          # everything enabled in config.yaml
+uv run indicasr bench --profile demo   # 2 models x 3 languages x 30 clips (~15 min)
 uv run indicasr bench --run-id X    # reuse an id to RESUME a crashed run
 uv run indicasr summary <run-id>    # re-print a run's table
 make clean-cache                    # free SSD (datasets + weights; results kept)
+```
+
+Error categorization + reports + API (Phase 2):
+
+```bash
+ollama pull qwen2.5:3b              # once; ~2GB, runs fully locally
+uv run indicasr categorize <run-id> # classify error patterns (resumable)
+uv run indicasr report <run-id>     # write schema-versioned report.json
+make serve                          # API + Swagger UI at localhost:8000/docs
 ```
 
 Results land in `results/<run-id>/results.jsonl` (one JSON record per scored
